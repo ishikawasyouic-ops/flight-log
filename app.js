@@ -40,6 +40,11 @@ function planeLabel(p) {
   return `${p.version} / ${p.date}`;
 }
 
+function applyPlaneWeight() {
+  const p = registry.find((r) => r.id === $("plane").value);
+  if (p && p.weight) $("weight").value = p.weight;
+}
+
 // Newest manufacture date first, then by name.
 function sortedRegistry() {
   return [...registry].sort((a, b) =>
@@ -212,7 +217,7 @@ function renderPlaneSelect() {
 
 function renderPlaneRegList() {
   $("planeRegList").innerHTML = sortedRegistry().map((p) => `<li>
-    <span>${esc(planeLabel(p))}</span>
+    <span>${esc(planeLabel(p))}${p.weight ? ` / ${esc(p.weight)}g` : ""}</span>
     <button class="del" data-id="${esc(p.id)}" aria-label="削除">🗑</button>
   </li>`).join("");
 }
@@ -225,6 +230,7 @@ $("planeForm").addEventListener("submit", (e) => {
     id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
     version: $("pVersion").value.trim(),
     date: $("pDate").value,
+    weight: $("pWeight").value,
   };
   if (!p.version || !p.date) return;
   if (registry.some((r) => planeLabel(r) === planeLabel(p))) {
@@ -234,9 +240,13 @@ $("planeForm").addEventListener("submit", (e) => {
   registry.push(p);
   savePlanes();
   $("pVersion").value = "";
+  $("pWeight").value = "";
   refresh();
   $("plane").value = p.id;
+  applyPlaneWeight();
 });
+
+$("plane").addEventListener("change", applyPlaneWeight);
 
 $("planeRegList").addEventListener("click", (e) => {
   const b = e.target.closest(".del");
@@ -357,6 +367,7 @@ $("importJson").addEventListener("change", async (e) => {
 });
 
 refresh();
+applyPlaneWeight();
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("sw.js").catch(() => {});
