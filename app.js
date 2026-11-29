@@ -66,13 +66,72 @@ function tick() {
   rafId = requestAnimationFrame(tick);
 }
 
+let countdownTimer = 0;
+let audioCtx = null;
+
+function beep(freq, ms) {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.frequency.value = freq;
+    gain.gain.value = 0.3;
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + ms / 1000);
+  } catch {}
+}
+
+function beginTiming() {
+  const btn = $("startStop");
+  startedAt = performance.now();
+  btn.textContent = "ストップ";
+  btn.classList.add("running");
+  tick();
+}
+
+function cancelCountdown() {
+  clearInterval(countdownTimer);
+  countdownTimer = 0;
+}
+
+function startCountdown(sec) {
+  const btn = $("startStop");
+  let left = sec;
+  btn.textContent = "キャンセル";
+  btn.classList.add("running");
+  const step = () => {
+    if (left > 0) {
+      $("display").textContent = String(left);
+      beep(880, 120);
+      left--;
+    } else {
+      cancelCountdown();
+      beep(1760, 400);
+      beginTiming();
+    }
+  };
+  step();
+  countdownTimer = setInterval(step, 1000);
+}
+
+$("countdown").value = localStorage.getItem("flightlog.countdown") || "3";
+$("countdown").addEventListener("change", () => {
+  localStorage.setItem("flightlog.countdown", $("countdown").value);
+});
+
 $("startStop").addEventListener("click", () => {
   const btn = $("startStop");
-  if (!startedAt) {
-    startedAt = performance.now();
-    btn.textContent = "ストップ";
-    btn.classList.add("running");
-    tick();
+  if (countdownTimer) {
+    cancelCountdown();
+    $("display").textContent = fmt(elapsedBefore / 1000);
+    btn.textContent = elapsedBefore ? "再開" : "スタート";
+    btn.classList.remove("running");
+  } else if (!startedAt) {
+    const sec = parseInt($("countdown").value, 10) || 0;
+    if (sec > 0) startCountdown(sec);
+    else beginTiming();
   } else {
     elapsedBefore = currentMs();
     startedAt = 0;
@@ -86,6 +145,7 @@ $("startStop").addEventListener("click", () => {
 });
 
 $("reset").addEventListener("click", () => {
+  cancelCountdown();
   cancelAnimationFrame(rafId);
   startedAt = 0;
   elapsedBefore = 0;
