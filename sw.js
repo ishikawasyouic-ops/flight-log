@@ -1,4 +1,4 @@
-const CACHE = "flightlog-v4";
+const CACHE = "flightlog-v6";
 const FILES = ["./", "index.html", "style.css", "app.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", (e) => {

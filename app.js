@@ -332,7 +332,12 @@ function download(name, type, text) {
 
 $("exportCsv").addEventListener("click", () => {
   const head = ["日時", "秒", "機体", "重さg", "場所", "天気", "風m/s", "メモ"];
-  const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  // Prefix cells a spreadsheet would interpret as formulas.
+  const q = (v) => {
+    let s = String(v ?? "");
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    return `"${s.replace(/"/g, '""')}"`;
+  };
   const lines = records.map((r) => [r.at, r.seconds, r.plane, r.weight, r.place, r.weather, r.wind, r.memo].map(q).join(","));
   download("flight-log.csv", "text/csv", "\ufeff" + [head.map(q).join(","), ...lines].join("\r\n"));
 });
@@ -340,6 +345,33 @@ $("exportCsv").addEventListener("click", () => {
 $("exportJson").addEventListener("click", () => {
   download("flight-log-backup.json", "application/json", JSON.stringify({ records, planes: registry }));
 });
+
+// Imported files are untrusted: keep only known fields, as bounded strings/numbers.
+function str(v, max) {
+  return typeof v === "string" || typeof v === "number" ? String(v).slice(0, max) : "";
+}
+
+function cleanRecord(r) {
+  if (!r || typeof r !== "object") return null;
+  const id = str(r.id, 40);
+  const at = str(r.at, 40);
+  if (!id || !at || Number.isNaN(Date.parse(at))) return null;
+  if (typeof r.seconds !== "number" || !Number.isFinite(r.seconds) || r.seconds <= 0 || r.seconds > 86400) return null;
+  return {
+    id, at, seconds: r.seconds,
+    plane: str(r.plane, 200), weight: str(r.weight, 20), place: str(r.place, 200),
+    weather: str(r.weather, 20), wind: str(r.wind, 20), memo: str(r.memo, 2000),
+  };
+}
+
+function cleanPlane(p) {
+  if (!p || typeof p !== "object") return null;
+  const id = str(p.id, 40);
+  const version = str(p.version, 200);
+  const date = str(p.date, 10);
+  if (!id || !version || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  return { id, version, date, weight: str(p.weight, 20) };
+}
 
 $("importJson").addEventListener("change", async (e) => {
   const file = e.target.files[0];
@@ -350,14 +382,16 @@ $("importJson").addEventListener("change", async (e) => {
     // Older backups were a plain array of records.
     const data = Array.isArray(raw) ? raw : raw.records;
     const planeData = Array.isArray(raw) ? [] : raw.planes || [];
-    if (!Array.isArray(data) || !data.every((r) => r && typeof r.seconds === "number" && r.at && r.id)) throw new Error();
-    if (!Array.isArray(planeData) || !planeData.every((p) => p && p.id && p.version && p.date)) throw new Error();
-    if (!confirm(`記録${data.length}件、機体${planeData.length}件を読み込みます。既存のデータとマージします。`)) return;
+    if (!Array.isArray(data) || !Array.isArray(planeData)) throw new Error();
+    const cleanRecords = data.map(cleanRecord);
+    const cleanPlanes = planeData.map(cleanPlane);
+    if (cleanRecords.includes(null) || cleanPlanes.includes(null)) throw new Error();
+    if (!confirm(`記録${cleanRecords.length}件、機体${cleanPlanes.length}件を読み込みます。既存のデータとマージします。`)) return;
     const ids = new Set(records.map((r) => r.id));
-    data.forEach((r) => { if (!ids.has(r.id)) records.push(r); });
+    cleanRecords.forEach((r) => { if (!ids.has(r.id)) records.push(r); });
     records.sort((a, b) => (a.at < b.at ? 1 : -1));
     const pids = new Set(registry.map((p) => p.id));
-    planeData.forEach((p) => { if (!pids.has(p.id)) registry.push(p); });
+    cleanPlanes.forEach((p) => { if (!pids.has(p.id)) registry.push(p); });
     save();
     savePlanes();
     refresh();
