@@ -66,8 +66,29 @@ function currentMs() {
   return elapsedBefore + (startedAt ? performance.now() - startedAt : 0);
 }
 
+let lastSpoken = 0;
+
+function speak(text) {
+  try {
+    const synth = window.speechSynthesis;
+    if (!synth) return;
+    synth.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = "ja-JP";
+    u.rate = 1.7;
+    synth.speak(u);
+  } catch {}
+}
+
 function tick() {
-  $("display").textContent = fmt(currentMs() / 1000);
+  const ms = currentMs();
+  $("display").textContent = fmt(ms / 1000);
+  const whole = Math.floor(ms / 1000);
+  if (whole > lastSpoken) {
+    lastSpoken = whole;
+    const from = parseInt($("speakFrom").value, 10) || 0;
+    if (from > 0 && whole >= from && whole <= 99) speak(String(whole));
+  }
   rafId = requestAnimationFrame(tick);
 }
 
@@ -91,6 +112,7 @@ function beep(freq, ms) {
 function beginTiming() {
   const btn = $("startStop");
   startedAt = performance.now();
+  lastSpoken = Math.floor(elapsedBefore / 1000);
   btn.textContent = "ストップ";
   btn.classList.add("running");
   tick();
@@ -126,8 +148,17 @@ $("countdown").addEventListener("change", () => {
   localStorage.setItem("flightlog.countdown", $("countdown").value);
 });
 
+$("speakFrom").value = localStorage.getItem("flightlog.speakFrom") || "0";
+$("speakFrom").addEventListener("change", () => {
+  localStorage.setItem("flightlog.speakFrom", $("speakFrom").value);
+});
+
 $("startStop").addEventListener("click", () => {
   const btn = $("startStop");
+  if (!startedAt && !countdownTimer && window.speechSynthesis && $("speakFrom").value !== "0") {
+    // モバイルでは操作時に一度発話しないと後から読み上げできないため
+    try { window.speechSynthesis.speak(new SpeechSynthesisUtterance("")); } catch {}
+  }
   if (countdownTimer) {
     cancelCountdown();
     $("display").textContent = fmt(elapsedBefore / 1000);
@@ -141,6 +172,7 @@ $("startStop").addEventListener("click", () => {
     elapsedBefore = currentMs();
     startedAt = 0;
     cancelAnimationFrame(rafId);
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
     btn.textContent = "再開";
     btn.classList.remove("running");
     const sec = elapsedBefore / 1000;
@@ -152,6 +184,7 @@ $("startStop").addEventListener("click", () => {
 $("reset").addEventListener("click", () => {
   cancelCountdown();
   cancelAnimationFrame(rafId);
+  if (window.speechSynthesis) window.speechSynthesis.cancel();
   startedAt = 0;
   elapsedBefore = 0;
   $("display").textContent = "0:00.00";
