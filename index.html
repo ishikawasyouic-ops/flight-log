@@ -32,25 +32,27 @@
       <button id="startStop" class="big go">スタート</button>
       <button id="reset" class="big sub">リセット</button>
     </div>
-    <label>スタートまでのカウントダウン（一人で計測する場合）
-      <select id="countdown">
-        <option value="0">なし</option>
-        <option value="3">3秒</option>
-        <option value="5">5秒</option>
-        <option value="10">10秒</option>
-      </select>
-    </label>
-    <label>経過時間の読み上げ（1秒単位）
-      <select id="speakFrom">
-        <option value="0">読み上げなし</option>
-        <option value="1">1秒から</option>
-        <option value="10">10秒から</option>
-        <option value="20">20秒から</option>
-        <option value="30">30秒から</option>
-        <option value="40">40秒から</option>
-        <option value="50">50秒から</option>
-      </select>
-    </label>
+    <div class="grid2">
+      <label>カウントダウン
+        <select id="countdown">
+          <option value="0">なし</option>
+          <option value="3">3秒</option>
+          <option value="5">5秒</option>
+          <option value="10">10秒</option>
+        </select>
+      </label>
+      <label>経過時間の読み上げ
+        <select id="speakFrom">
+          <option value="0">なし</option>
+          <option value="1">1秒から</option>
+          <option value="10">10秒から</option>
+          <option value="20">20秒から</option>
+          <option value="30">30秒から</option>
+          <option value="40">40秒から</option>
+          <option value="50">50秒から</option>
+        </select>
+      </label>
+    </div>
 
     <form id="form">
       <label>機体
