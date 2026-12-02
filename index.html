@@ -15,7 +15,7 @@
 </head>
 <body>
 <header>
-  <h1>✈ フライトタイム記録</h1>
+  <h1>✈ フライトタイム記録 <small id="appVersion"></small></h1>
 </header>
 
 <nav>
@@ -82,7 +82,7 @@
         <textarea id="memo" rows="2" placeholder="調整内容・投げ方など"></textarea>
       </label>
       <label>タイム (秒) ※手入力も可
-        <input id="seconds" type="number" step="0.01" inputmode="decimal" required>
+        <input id="seconds" type="number" step="1" min="1" inputmode="numeric" required>
       </label>
       <button type="submit" class="big save">この記録を保存</button>
     </form>

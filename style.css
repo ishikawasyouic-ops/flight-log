@@ -7,6 +7,7 @@ body {
 }
 header { background: #1e66d0; color: #fff; padding: calc(10px + env(safe-area-inset-top)) 16px 10px; }
 h1 { margin: 0; font-size: 1.1rem; }
+h1 small { font-size: 0.7rem; font-weight: 400; opacity: 0.8; }
 nav { display: flex; background: #fff; border-bottom: 1px solid #d5dce8; position: sticky; top: 0; z-index: 1; }
 nav button { flex: 1; padding: 12px 0; border: 0; background: none; font-size: 1rem; border-bottom: 3px solid transparent; border-radius: 0; }
 nav button.active { color: #1e66d0; border-bottom-color: #1e66d0; font-weight: 700; }

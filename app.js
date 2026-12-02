@@ -1,9 +1,10 @@
 "use strict";
 
+const APP_VERSION = "1";
 const STORE_KEY = "flightlog.v1";
 const PLANES_KEY = "flightlog.planes.v1";
 const $ = (id) => document.getElementById(id);
-
+$("appVersion").textContent = "v" + APP_VERSION;
 let records = load();
 let registry = loadPlanes();
 let startedAt = 0;
@@ -51,10 +52,17 @@ function sortedRegistry() {
     b.date.localeCompare(a.date) || a.version.localeCompare(b.version, "ja", { numeric: true }));
 }
 
+// ストップウォッチ表示用
 function fmt(sec) {
   const m = Math.floor(sec / 60);
   const s = sec - m * 60;
   return `${m}:${s.toFixed(2).padStart(5, "0")}`;
+}
+
+// 記録用（秒未満は切り捨て）
+function fmtRec(sec) {
+  const t = Math.floor(sec);
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
 }
 
 function esc(s) {
@@ -177,7 +185,7 @@ $("startStop").addEventListener("click", () => {
     btn.classList.remove("running");
     const sec = elapsedBefore / 1000;
     $("display").textContent = fmt(sec);
-    $("seconds").value = sec.toFixed(2);
+    $("seconds").value = Math.floor(sec);
   }
 });
 
@@ -200,7 +208,7 @@ FIELDS.forEach((f) => { if (lastInput[f] != null) $(f).value = lastInput[f]; });
 
 $("form").addEventListener("submit", (e) => {
   e.preventDefault();
-  const seconds = parseFloat($("seconds").value);
+  const seconds = Math.floor(parseFloat($("seconds").value));
   if (!(seconds > 0)) return;
   const planeId = $("plane").value;
   const reg = registry.find((p) => p.id === planeId);
@@ -309,7 +317,7 @@ function refresh() {
 function renderList() {
   const f = $("filterPlane").value;
   const rows = records.filter((r) => !f || r.plane === f);
-  const best = Math.max(0, ...rows.map((r) => r.seconds));
+  const best = Math.max(0, ...rows.map((r) => Math.floor(r.seconds)));
   $("empty").style.display = rows.length ? "none" : "";
   $("list").innerHTML = rows.map((r) => {
     const d = new Date(r.at);
@@ -317,7 +325,7 @@ function renderList() {
     const meta = [r.plane, r.weight && r.weight + "g", r.place, r.weather, r.wind && "風" + r.wind + "m/s"]
       .filter(Boolean).map(esc).join(" / ");
     return `<li>
-      <span class="time ${r.seconds === best ? "best" : ""}">${r.seconds === best ? "★ " : ""}${fmt(r.seconds)}</span>
+      <span class="time ${Math.floor(r.seconds) === best ? "best" : ""}">${Math.floor(r.seconds) === best ? "★ " : ""}${fmtRec(r.seconds)}</span>
       <button class="del" data-id="${esc(r.id)}" aria-label="削除">🗑</button>
       <span class="meta">${when}${meta ? " — " + meta : ""}</span>
       ${r.memo ? `<span class="memo">${esc(r.memo)}</span>` : ""}
@@ -348,7 +356,7 @@ function renderStats() {
   });
   const rows = [...groups].map(([name, v]) => {
     const avg = v.reduce((a, b) => a + b, 0) / v.length;
-    return `<tr><td>${esc(name)}</td><td>${v.length}</td><td>${fmt(Math.max(...v))}</td><td>${fmt(avg)}</td></tr>`;
+    return `<tr><td>${esc(name)}</td><td>${v.length}</td><td>${fmtRec(Math.max(...v))}</td><td>${fmtRec(avg)}</td></tr>`;
   }).join("");
   $("stats").innerHTML = `<table>
     <tr><th>機体</th><th>回数</th><th>最高</th><th>平均</th></tr>${rows}</table>`;
