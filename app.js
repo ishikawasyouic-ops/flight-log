@@ -103,14 +103,15 @@ function tick() {
 let countdownTimer = 0;
 let audioCtx = null;
 
-function beep(freq, ms) {
+function beep(freq, ms, type = "sine", vol = 0.3) {
   try {
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
     if (audioCtx.state === "suspended") audioCtx.resume();
     const osc = audioCtx.createOscillator();
     const gain = audioCtx.createGain();
+    osc.type = type;
     osc.frequency.value = freq;
-    gain.gain.value = 0.3;
+    gain.gain.value = vol;
     osc.connect(gain).connect(audioCtx.destination);
     osc.start();
     osc.stop(audioCtx.currentTime + ms / 1000);
@@ -136,10 +137,14 @@ function startCountdown(sec) {
   let left = sec;
   btn.textContent = "キャンセル";
   btn.classList.add("running");
+  let first = true;
   const step = () => {
     if (left > 0) {
       $("display").textContent = String(left);
-      beep(880, 120);
+      // 最初の音は太い中音域の音にして、以降のカウント音と区別する
+      if (first) beep(330, 500, "sawtooth", 0.25);
+      else beep(880, 120);
+      first = false;
       left--;
     } else {
       cancelCountdown();
