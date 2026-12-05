@@ -103,7 +103,7 @@ function tick() {
 let countdownTimer = 0;
 let audioCtx = null;
 
-function beep(freq, ms, type = "sine", vol = 0.3) {
+function beep(freq, ms, type = "sine", vol = 0.3, soft = false) {
   try {
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
     if (audioCtx.state === "suspended") audioCtx.resume();
@@ -111,10 +111,18 @@ function beep(freq, ms, type = "sine", vol = 0.3) {
     const gain = audioCtx.createGain();
     osc.type = type;
     osc.frequency.value = freq;
-    gain.gain.value = vol;
+    const t0 = audioCtx.currentTime;
+    const end = t0 + ms / 1000;
+    if (soft) {
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.linearRampToValueAtTime(vol, t0 + 0.12);
+      gain.gain.linearRampToValueAtTime(0.0001, end);
+    } else {
+      gain.gain.value = vol;
+    }
     osc.connect(gain).connect(audioCtx.destination);
     osc.start();
-    osc.stop(audioCtx.currentTime + ms / 1000);
+    osc.stop(end);
   } catch {}
 }
 
@@ -141,8 +149,8 @@ function startCountdown(sec) {
   const step = () => {
     if (left > 0) {
       $("display").textContent = String(left);
-      // 最初の音は太い中音域の音にして、以降のカウント音と区別する
-      if (first) beep(330, 500, "sawtooth", 0.25);
+      // 最初の音は柔らかい中音域の音にして、以降のカウント音と区別する
+      if (first) beep(392, 700, "sine", 0.35, true);
       else beep(880, 120);
       first = false;
       left--;
