@@ -1,6 +1,6 @@
 "use strict";
 
-const APP_VERSION = "1";
+const APP_VERSION = "1.1";
 const STORE_KEY = "flightlog.v1";
 const PLANES_KEY = "flightlog.planes.v1";
 const $ = (id) => document.getElementById(id);
@@ -164,6 +164,97 @@ function startCountdown(sec) {
   countdownTimer = setInterval(step, 1000);
 }
 
+// ---- 音で開始 ----
+// しきい値: min=最低音量(0-1), ratio=周囲ノイズに対する倍率
+const SOUND_LEVELS = {
+  high: { min: 0.08, ratio: 4 },
+  mid: { min: 0.15, ratio: 5 },
+  low: { min: 0.3, ratio: 6 },
+};
+let listening = false;
+let listenStream = null;
+let listenTimer = 0;
+let listenSource = null;
+
+function stopListening() {
+  listening = false;
+  clearInterval(listenTimer);
+  listenTimer = 0;
+  try { listenSource && listenSource.disconnect(); } catch {}
+  listenSource = null;
+  if (listenStream) listenStream.getTracks().forEach((t) => t.stop());
+  listenStream = null;
+}
+
+function resetStartButton() {
+  const btn = $("startStop");
+  btn.textContent = elapsedBefore ? "再開" : "スタート";
+  btn.classList.remove("running");
+  $("display").textContent = fmt(elapsedBefore / 1000);
+}
+
+async function startListening() {
+  const btn = $("startStop");
+  listening = true;
+  btn.textContent = "キャンセル";
+  btn.classList.add("running");
+  $("display").textContent = "音待ち…";
+  try {
+    // ユーザー操作の中で AudioContext を作成・再開しておく
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    });
+    if (!listening) { stream.getTracks().forEach((t) => t.stop()); return; }
+    listenStream = stream;
+    const analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 1024;
+    listenSource = audioCtx.createMediaStreamSource(stream);
+    listenSource.connect(analyser);
+    const buf = new Float32Array(analyser.fftSize);
+    const { min, ratio } = SOUND_LEVELS[$("soundLevel").value] || SOUND_LEVELS.mid;
+    const t0 = performance.now();
+    let floor = 0;
+    listenTimer = setInterval(() => {
+      analyser.getFloatTimeDomainData(buf);
+      let peak = 0;
+      for (let i = 0; i < buf.length; i++) peak = Math.max(peak, Math.abs(buf[i]));
+      // 開始直後 0.5 秒は周囲ノイズの測定のみ行う
+      if (performance.now() - t0 < 500) {
+        floor = Math.max(floor, peak);
+        return;
+      }
+      if (peak > Math.max(min, floor * ratio)) {
+        stopListening();
+        try { navigator.vibrate && navigator.vibrate(80); } catch {}
+        beginTiming();
+        return;
+      }
+      floor = floor * 0.95 + peak * 0.05;
+    }, 15);
+  } catch {
+    stopListening();
+    resetStartButton();
+    alert("マイクを使用できませんでした。ブラウザのマイク許可を確認してください。");
+  }
+}
+
+$("startMode").value = localStorage.getItem("flightlog.startMode") || "button";
+$("soundLevel").value = localStorage.getItem("flightlog.soundLevel") || "mid";
+function syncStartMode() {
+  $("soundLevelLabel").hidden = $("startMode").value !== "sound";
+  $("countdownLabel").hidden = $("startMode").value === "sound";
+}
+syncStartMode();
+$("startMode").addEventListener("change", () => {
+  localStorage.setItem("flightlog.startMode", $("startMode").value);
+  syncStartMode();
+});
+$("soundLevel").addEventListener("change", () => {
+  localStorage.setItem("flightlog.soundLevel", $("soundLevel").value);
+});
+
 $("countdown").value = localStorage.getItem("flightlog.countdown") || "3";
 $("countdown").addEventListener("change", () => {
   localStorage.setItem("flightlog.countdown", $("countdown").value);
@@ -180,12 +271,17 @@ $("startStop").addEventListener("click", () => {
     // モバイルでは操作時に一度発話しないと後から読み上げできないため
     try { window.speechSynthesis.speak(new SpeechSynthesisUtterance("")); } catch {}
   }
-  if (countdownTimer) {
+  if (listening) {
+    stopListening();
+    resetStartButton();
+  } else if (countdownTimer) {
     cancelCountdown();
-    $("display").textContent = fmt(elapsedBefore / 1000);
-    btn.textContent = elapsedBefore ? "再開" : "スタート";
-    btn.classList.remove("running");
+    resetStartButton();
   } else if (!startedAt) {
+    if ($("startMode").value === "sound") {
+      startListening();
+      return;
+    }
     const sec = parseInt($("countdown").value, 10) || 0;
     if (sec > 0) startCountdown(sec);
     else beginTiming();
@@ -203,6 +299,7 @@ $("startStop").addEventListener("click", () => {
 });
 
 $("reset").addEventListener("click", () => {
+  stopListening();
   cancelCountdown();
   cancelAnimationFrame(rafId);
   if (window.speechSynthesis) window.speechSynthesis.cancel();

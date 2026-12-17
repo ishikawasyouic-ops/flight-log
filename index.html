@@ -33,7 +33,20 @@
       <button id="reset" class="big sub">リセット</button>
     </div>
     <div class="grid2">
-      <label>カウントダウン
+      <label>開始方法
+        <select id="startMode">
+          <option value="button">ボタン</option>
+          <option value="sound">音で開始</option>
+        </select>
+      </label>
+      <label id="soundLevelLabel" hidden>音の感度
+        <select id="soundLevel">
+          <option value="high">高（小さい音でも反応）</option>
+          <option value="mid">中</option>
+          <option value="low">低（大きい音のみ）</option>
+        </select>
+      </label>
+      <label id="countdownLabel">カウントダウン
         <select id="countdown">
           <option value="0">なし</option>
           <option value="3">3秒</option>
@@ -42,6 +55,8 @@
           <option value="15">15秒</option>
         </select>
       </label>
+    </div>
+    <div class="grid2">
       <label>経過時間の読み上げ
         <select id="speakFrom">
           <option value="0">なし</option>

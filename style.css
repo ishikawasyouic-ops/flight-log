@@ -33,6 +33,7 @@ button.big { padding: 16px; font-size: 1.2rem; font-weight: 700; color: #fff; }
 
 form { background: #fff; border-radius: 12px; padding: 12px; }
 label { display: block; font-size: .8rem; color: #566; margin-bottom: 10px; }
+label[hidden] { display: none; }
 input, select, textarea {
   width: 100%; font: inherit; font-size: 1rem; padding: 10px; margin-top: 4px;
   border: 1px solid #cdd5e2; border-radius: 8px; background: #fff; color: #1c2430;
