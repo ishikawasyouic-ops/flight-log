@@ -1,6 +1,6 @@
 "use strict";
 
-const APP_VERSION = "1.1";
+const APP_VERSION = "1.3";
 const STORE_KEY = "flightlog.v1";
 const PLANES_KEY = "flightlog.planes.v1";
 const $ = (id) => document.getElementById(id);
@@ -83,7 +83,7 @@ function speak(text) {
     synth.cancel();
     const u = new SpeechSynthesisUtterance(text);
     u.lang = "ja-JP";
-    u.rate = 1.7;
+    u.rate = parseFloat($("speakRate").value) || 1.7;
     synth.speak(u);
   } catch {}
 }
@@ -95,7 +95,7 @@ function tick() {
   if (whole > lastSpoken) {
     lastSpoken = whole;
     const from = parseInt($("speakFrom").value, 10) || 0;
-    if (from > 0 && whole >= from && whole <= 99) speak(String(whole));
+    if (from > 0 && whole >= from && whole <= 99 && !voiceSession) speak(String(whole));
   }
   rafId = requestAnimationFrame(tick);
 }
@@ -167,6 +167,8 @@ function startCountdown(sec) {
 // ---- 音で開始 ----
 // しきい値: min=最低音量(0-1), ratio=周囲ノイズに対する倍率
 const SOUND_LEVELS = {
+  max: { min: 0.02, ratio: 2 },
+  higher: { min: 0.04, ratio: 3 },
   high: { min: 0.08, ratio: 4 },
   mid: { min: 0.15, ratio: 5 },
   low: { min: 0.3, ratio: 6 },
@@ -240,11 +242,209 @@ async function startListening() {
   }
 }
 
+// ---- 登録した声で開始・終了 ----
+const VOICE_KEY = "flightlog.voice.v1";
+let voiceSession = null;
+let voiceBusy = false;
+
+function validTemplate(t) {
+  return Array.isArray(t) && t.length >= 8 && t.length <= Voice.MAX_FRAMES &&
+    t.every((f) => Array.isArray(f) && f.length === Voice.BANDS && f.every(Number.isFinite)) ? t : null;
+}
+
+function loadVoice() {
+  try {
+    const d = JSON.parse(localStorage.getItem(VOICE_KEY) || "{}");
+    return { start: validTemplate(d.start), end: validTemplate(d.end) };
+  } catch {
+    return { start: null, end: null };
+  }
+}
+
+let voiceTpl = loadVoice();
+
+async function openMic() {
+  audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === "suspended") audioCtx.resume();
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+  });
+  const analyser = audioCtx.createAnalyser();
+  analyser.fftSize = 1024;
+  analyser.smoothingTimeConstant = 0;
+  const source = audioCtx.createMediaStreamSource(stream);
+  source.connect(analyser);
+  return {
+    tracker: Voice.createTracker(analyser, audioCtx.sampleRate),
+    close() {
+      try { source.disconnect(); } catch {}
+      stream.getTracks().forEach((t) => t.stop());
+    },
+  };
+}
+
+function stopVoice() {
+  if (!voiceSession) return;
+  clearInterval(voiceSession.timer);
+  if (voiceSession.mic) voiceSession.mic.close();
+  voiceSession = null;
+}
+
+async function startVoiceListening() {
+  if (!voiceTpl.start || !voiceTpl.end) {
+    alert("設定タブで「開始の声」と「終了の声」を登録してください。");
+    return;
+  }
+  if (voiceBusy) return;
+  const btn = $("startStop");
+  const session = { mic: null, timer: 0, runAt: 0 };
+  voiceSession = session;
+  btn.textContent = "キャンセル";
+  btn.classList.add("running");
+  $("display").textContent = "声待ち…";
+  try {
+    const mic = await openMic();
+    if (voiceSession !== session) { mic.close(); return; }
+    session.mic = mic;
+  } catch {
+    if (voiceSession === session) {
+      stopVoice();
+      resetStartButton();
+    }
+    alert("マイクを使用できませんでした。ブラウザのマイク許可を確認してください。");
+    return;
+  }
+  let n = 0;
+  session.timer = setInterval(() => {
+    const tracker = session.mic.tracker;
+    tracker.step();
+    if (++n % 4) return;
+    const thr = parseFloat($("voiceMatch").value) || 5;
+    if (!startedAt) {
+      // 最初の約1秒は周囲ノイズを測るだけ
+      if (n < 40) return;
+      if (tracker.score(voiceTpl.start) < thr) {
+        tracker.clear();
+        try { navigator.vibrate && navigator.vibrate(80); } catch {}
+        session.runAt = performance.now();
+        beginTiming();
+      }
+    } else if (performance.now() - session.runAt > 1500 && tracker.score(voiceTpl.end) < thr) {
+      $("startStop").click();
+    }
+  }, Voice.FRAME_MS);
+}
+
+function renderVoiceRows() {
+  document.querySelectorAll(".voiceRow").forEach((row) => {
+    const t = voiceTpl[row.dataset.kind];
+    row.querySelector(".vstatus").textContent = t ? `登録済み（${(t.length * Voice.FRAME_MS / 1000).toFixed(1)}秒）` : "未登録";
+    row.querySelector(".vrec").disabled = false;
+    row.querySelector(".vtest").disabled = !t;
+    row.querySelector(".vdel").disabled = !t;
+  });
+}
+
+function setVoiceBusy(busy) {
+  voiceBusy = busy;
+  if (busy) document.querySelectorAll(".voiceRow button").forEach((b) => { b.disabled = true; });
+  else renderVoiceRows();
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function recordVoice(kind) {
+  const msg = $("voiceMsg");
+  setVoiceBusy(true);
+  let mic;
+  try {
+    mic = await openMic();
+  } catch {
+    msg.textContent = "マイクを使用できませんでした。ブラウザのマイク許可を確認してください。";
+    setVoiceBusy(false);
+    return;
+  }
+  const total = Math.round(3000 / Voice.FRAME_MS);
+  const frames = [];
+  msg.textContent = "● 録音中… 今話してください（3秒）";
+  while (frames.length < total) {
+    frames.push(mic.tracker.step());
+    await sleep(Voice.FRAME_MS);
+  }
+  mic.close();
+  const tpl = Voice.trim(frames);
+  if (!tpl) {
+    msg.textContent = "うまく録音できませんでした。静かな場所で、もう少し大きめの声で短く話してください。";
+  } else {
+    voiceTpl[kind] = tpl;
+    localStorage.setItem(VOICE_KEY, JSON.stringify(voiceTpl));
+    msg.textContent = "登録しました。「テスト」で反応を確認してください。";
+  }
+  setVoiceBusy(false);
+}
+
+async function testVoice(kind) {
+  const msg = $("voiceMsg");
+  const tpl = voiceTpl[kind];
+  if (!tpl) return;
+  setVoiceBusy(true);
+  let mic;
+  try {
+    mic = await openMic();
+  } catch {
+    msg.textContent = "マイクを使用できませんでした。ブラウザのマイク許可を確認してください。";
+    setVoiceBusy(false);
+    return;
+  }
+  const thr = parseFloat($("voiceMatch").value) || 5;
+  const show = (d) => (Number.isFinite(d) ? d.toFixed(1) : "—");
+  let best = Infinity;
+  let hit = false;
+  const frames = Math.round(8000 / Voice.FRAME_MS);
+  for (let i = 1; i <= frames; i++) {
+    mic.tracker.step();
+    if (i % 4 === 0) {
+      const d = mic.tracker.score(tpl);
+      best = Math.min(best, d);
+      hit = hit || d < thr;
+      msg.textContent = `テスト中（8秒）: 登録した声を話してください。 現在 ${show(d)} / 最小 ${show(best)} / 基準 ${thr}${hit ? " ✓ 一致しました" : ""}`;
+    }
+    await sleep(Voice.FRAME_MS);
+  }
+  mic.close();
+  msg.textContent = `テスト終了: 最小 ${show(best)} / 基準 ${thr} — ${hit ? "一致しました" : "一致しませんでした（「照合の厳しさ」を緩めるか、録音し直してください）"}`;
+  setVoiceBusy(false);
+}
+
+$("voiceForm").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  const row = b && b.closest(".voiceRow");
+  if (!row || voiceBusy) return;
+  const kind = row.dataset.kind;
+  if (listening || voiceSession || startedAt || countdownTimer) {
+    $("voiceMsg").textContent = "計測中は操作できません。";
+    return;
+  }
+  if (b.classList.contains("vrec")) recordVoice(kind);
+  else if (b.classList.contains("vtest")) testVoice(kind);
+  else if (b.classList.contains("vdel") && confirm("登録した声を削除しますか？")) {
+    voiceTpl[kind] = null;
+    localStorage.setItem(VOICE_KEY, JSON.stringify(voiceTpl));
+    renderVoiceRows();
+  }
+});
+
+$("voiceMatch").value = localStorage.getItem("flightlog.voiceMatch") || "5";
+$("voiceMatch").addEventListener("change", () => {
+  localStorage.setItem("flightlog.voiceMatch", $("voiceMatch").value);
+});
+renderVoiceRows();
+
 $("startMode").value = localStorage.getItem("flightlog.startMode") || "button";
 $("soundLevel").value = localStorage.getItem("flightlog.soundLevel") || "mid";
 function syncStartMode() {
   $("soundLevelLabel").hidden = $("startMode").value !== "sound";
-  $("countdownLabel").hidden = $("startMode").value === "sound";
+  $("countdownLabel").hidden = $("startMode").value !== "button";
 }
 syncStartMode();
 $("startMode").addEventListener("change", () => {
@@ -265,6 +465,18 @@ $("speakFrom").addEventListener("change", () => {
   localStorage.setItem("flightlog.speakFrom", $("speakFrom").value);
 });
 
+$("speakRate").value = localStorage.getItem("flightlog.speakRate") || "1.7";
+$("speakRate").addEventListener("change", () => {
+  localStorage.setItem("flightlog.speakRate", $("speakRate").value);
+});
+$("testSpeak").addEventListener("click", () => speak("1 2 3"));
+
+$("listLimit").value = localStorage.getItem("flightlog.listLimit") || "30";
+$("listLimit").addEventListener("change", () => {
+  localStorage.setItem("flightlog.listLimit", $("listLimit").value);
+  renderList();
+});
+
 $("startStop").addEventListener("click", () => {
   const btn = $("startStop");
   if (!startedAt && !countdownTimer && window.speechSynthesis && $("speakFrom").value !== "0") {
@@ -274,6 +486,9 @@ $("startStop").addEventListener("click", () => {
   if (listening) {
     stopListening();
     resetStartButton();
+  } else if (voiceSession && !startedAt) {
+    stopVoice();
+    resetStartButton();
   } else if (countdownTimer) {
     cancelCountdown();
     resetStartButton();
@@ -282,10 +497,15 @@ $("startStop").addEventListener("click", () => {
       startListening();
       return;
     }
+    if ($("startMode").value === "voice") {
+      startVoiceListening();
+      return;
+    }
     const sec = parseInt($("countdown").value, 10) || 0;
     if (sec > 0) startCountdown(sec);
     else beginTiming();
   } else {
+    stopVoice();
     elapsedBefore = currentMs();
     startedAt = 0;
     cancelAnimationFrame(rafId);
@@ -300,6 +520,7 @@ $("startStop").addEventListener("click", () => {
 
 $("reset").addEventListener("click", () => {
   stopListening();
+  stopVoice();
   cancelCountdown();
   cancelAnimationFrame(rafId);
   if (window.speechSynthesis) window.speechSynthesis.cancel();
@@ -426,9 +647,11 @@ function refresh() {
 
 function renderList() {
   const f = $("filterPlane").value;
-  const rows = records.filter((r) => !f || r.plane === f);
-  const best = Math.max(0, ...rows.map((r) => Math.floor(r.seconds)));
-  $("empty").style.display = rows.length ? "none" : "";
+  const all = records.filter((r) => !f || r.plane === f);
+  const best = Math.max(0, ...all.map((r) => Math.floor(r.seconds)));
+  const limit = parseInt($("listLimit").value, 10) || 0;
+  const rows = limit ? all.slice(0, limit) : all;
+  $("empty").style.display = all.length ? "none" : "";
   $("list").innerHTML = rows.map((r) => {
     const d = new Date(r.at);
     const when = `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
@@ -440,7 +663,8 @@ function renderList() {
       <span class="meta">${when}${meta ? " — " + meta : ""}</span>
       ${r.memo ? `<span class="memo">${esc(r.memo)}</span>` : ""}
     </li>`;
-  }).join("");
+  }).join("") + (rows.length < all.length
+    ? `<li class="muted">${all.length}件中${rows.length}件を表示（設定タブで変更できます）</li>` : "");
 }
 
 $("filterPlane").addEventListener("change", renderList);
@@ -464,13 +688,22 @@ function renderStats() {
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(r.seconds);
   });
-  const rows = [...groups].map(([name, v]) => {
+  const line = (name, v) => {
     const avg = v.reduce((a, b) => a + b, 0) / v.length;
     return `<tr><td>${esc(name)}</td><td>${v.length}</td><td>${fmtRec(Math.max(...v))}</td><td>${fmtRec(avg)}</td></tr>`;
-  }).join("");
-  $("stats").innerHTML = `<table>
-    <tr><th>機体</th><th>回数</th><th>最高</th><th>平均</th></tr>${rows}</table>`;
+  };
+  const rows = [...groups].map(([name, v]) => line(name, v)).join("");
+  const head = "<tr><th>機体</th><th>回数</th><th>最高</th><th>平均</th></tr>";
+  $("stats").innerHTML = `<table>${head}${rows}</table>` +
+    `<table>${head.replace("機体", "全体")}${line("すべて", records.map((r) => r.seconds))}</table>`;
 }
+
+$("clearRecords").addEventListener("click", () => {
+  if (!records.length || !confirm("すべての記録を削除しますか？（機体の登録は残ります）")) return;
+  records = [];
+  save();
+  refresh();
+});
 
 // ---- export / import ----
 function download(name, type, text) {

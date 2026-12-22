@@ -23,6 +23,7 @@
   <button data-tab="log">記録</button>
   <button data-tab="stats">集計</button>
   <button data-tab="planes">機体</button>
+  <button data-tab="settings">設定</button>
 </nav>
 
 <main>
@@ -32,44 +33,6 @@
       <button id="startStop" class="big go">スタート</button>
       <button id="reset" class="big sub">リセット</button>
     </div>
-    <div class="grid2">
-      <label>開始方法
-        <select id="startMode">
-          <option value="button">ボタン</option>
-          <option value="sound">音で開始</option>
-        </select>
-      </label>
-      <label id="soundLevelLabel" hidden>音の感度
-        <select id="soundLevel">
-          <option value="high">高（小さい音でも反応）</option>
-          <option value="mid">中</option>
-          <option value="low">低（大きい音のみ）</option>
-        </select>
-      </label>
-      <label id="countdownLabel">カウントダウン
-        <select id="countdown">
-          <option value="0">なし</option>
-          <option value="3">3秒</option>
-          <option value="5">5秒</option>
-          <option value="10">10秒</option>
-          <option value="15">15秒</option>
-        </select>
-      </label>
-    </div>
-    <div class="grid2">
-      <label>経過時間の読み上げ
-        <select id="speakFrom">
-          <option value="0">なし</option>
-          <option value="1">1秒から</option>
-          <option value="10">10秒から</option>
-          <option value="20">20秒から</option>
-          <option value="30">30秒から</option>
-          <option value="40">40秒から</option>
-          <option value="50">50秒から</option>
-        </select>
-      </label>
-    </div>
-
     <form id="form">
       <label>機体
         <select id="plane"></select>
@@ -131,15 +94,111 @@
 
   <section id="tab-stats" class="tab">
     <div id="stats"></div>
-    <div class="row">
-      <button id="exportCsv" class="sub">CSV出力</button>
-      <button id="exportJson" class="sub">バックアップ</button>
-      <label class="filebtn sub">復元<input id="importJson" type="file" accept="application/json" hidden></label>
-    </div>
-    <p class="muted">データはこの端末のブラウザ内にのみ保存されます。機種変更前にバックアップしてください。</p>
+  </section>
+
+  <section id="tab-settings" class="tab">
+    <form class="settings">
+      <h2>計測</h2>
+      <div class="grid2">
+        <label>開始方法
+          <select id="startMode">
+            <option value="button">ボタン</option>
+            <option value="sound">音で開始</option>
+            <option value="voice">登録した声で開始・終了</option>
+          </select>
+        </label>
+        <label id="soundLevelLabel" hidden>音の感度
+          <select id="soundLevel">
+            <option value="max">5：最高（ごく小さい音でも反応）</option>
+            <option value="higher">4：とても高</option>
+            <option value="high">3：高</option>
+            <option value="mid">2：中</option>
+            <option value="low">1：低（大きい音のみ）</option>
+          </select>
+        </label>
+        <label id="countdownLabel">カウントダウン
+          <select id="countdown">
+            <option value="0">なし</option>
+            <option value="3">3秒</option>
+            <option value="5">5秒</option>
+            <option value="10">10秒</option>
+            <option value="15">15秒</option>
+          </select>
+        </label>
+      </div>
+      <div class="grid2">
+        <label>経過時間の読み上げ
+          <select id="speakFrom">
+            <option value="0">なし</option>
+            <option value="1">1秒から</option>
+            <option value="10">10秒から</option>
+            <option value="20">20秒から</option>
+            <option value="30">30秒から</option>
+            <option value="40">40秒から</option>
+            <option value="50">50秒から</option>
+          </select>
+        </label>
+        <label>読み上げ速度
+          <select id="speakRate">
+            <option value="1.2">ゆっくり</option>
+            <option value="1.7">標準</option>
+            <option value="2.2">速い</option>
+          </select>
+        </label>
+      </div>
+      <button type="button" id="testSpeak" class="sub">読み上げテスト</button>
+    </form>
+
+    <form class="settings" id="voiceForm">
+      <h2>声の登録</h2>
+      <p class="muted">開始方法「登録した声で開始・終了」で使います。静かな場所で、「はい」「ストップ」など短い言葉を録音してください。声が終わった時点で開始・終了します。このモード中は経過時間の読み上げは行いません。</p>
+      <div class="voiceRow" data-kind="start">
+        <b>開始の声</b><span class="vstatus muted"></span>
+        <button type="button" class="sub vrec">録音</button>
+        <button type="button" class="sub vtest">テスト</button>
+        <button type="button" class="sub vdel">削除</button>
+      </div>
+      <div class="voiceRow" data-kind="end">
+        <b>終了の声</b><span class="vstatus muted"></span>
+        <button type="button" class="sub vrec">録音</button>
+        <button type="button" class="sub vtest">テスト</button>
+        <button type="button" class="sub vdel">削除</button>
+      </div>
+      <label>照合の厳しさ
+        <select id="voiceMatch">
+          <option value="4">厳しい（誤反応が少ない）</option>
+          <option value="5">標準</option>
+          <option value="6">ゆるい（反応しやすい）</option>
+        </select>
+      </label>
+      <p id="voiceMsg" class="muted" aria-live="polite"></p>
+    </form>
+
+    <form class="settings">
+      <h2>記録</h2>
+      <label>記録の表示件数
+        <select id="listLimit">
+          <option value="30">30件</option>
+          <option value="100">100件</option>
+          <option value="0">すべて</option>
+        </select>
+      </label>
+    </form>
+
+    <form class="settings">
+      <h2>データ</h2>
+      <div class="row">
+        <button type="button" id="exportCsv" class="sub">CSV出力</button>
+        <button type="button" id="exportJson" class="sub">バックアップ</button>
+        <label class="filebtn sub">復元<input id="importJson" type="file" accept="application/json" hidden></label>
+      </div>
+      <p class="muted">データはこの端末のブラウザ内にのみ保存されます。機種変更前にバックアップしてください。</p>
+      <button type="button" id="clearRecords" class="sub danger">すべての記録を削除</button>
+    </form>
   </section>
 </main>
 
+<script src="voice.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
