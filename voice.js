@@ -66,8 +66,8 @@ const Voice = (() => {
     while (last > first && e[last] <= thr) last--;
     first = Math.max(0, first - 2);
     last = Math.min(e.length - 1, last + 2);
-    const out = frames.slice(first, last + 1).map((f) => f.vec.map((v) => Math.round(v * 10) / 10));
-    return out.length >= MIN_FRAMES && out.length <= MAX_FRAMES ? out : null;
+    const tpl = frames.slice(first, last + 1).map((f) => f.vec.map((v) => Math.round(v * 10) / 10));
+    return tpl.length >= MIN_FRAMES && tpl.length <= MAX_FRAMES ? { tpl, first, last } : null;
   }
 
   function createTracker(analyser, sampleRate) {

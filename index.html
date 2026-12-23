@@ -140,13 +140,11 @@
         </label>
         <label>読み上げ速度
           <select id="speakRate">
-            <option value="1.2">ゆっくり</option>
             <option value="1.7">標準</option>
             <option value="2.2">速い</option>
           </select>
         </label>
       </div>
-      <button type="button" id="testSpeak" class="sub">読み上げテスト</button>
     </form>
 
     <form class="settings" id="voiceForm">
@@ -155,12 +153,14 @@
       <div class="voiceRow" data-kind="start">
         <b>開始の声</b><span class="vstatus muted"></span>
         <button type="button" class="sub vrec">録音</button>
+        <button type="button" class="sub vplay">再生</button>
         <button type="button" class="sub vtest">テスト</button>
         <button type="button" class="sub vdel">削除</button>
       </div>
       <div class="voiceRow" data-kind="end">
         <b>終了の声</b><span class="vstatus muted"></span>
         <button type="button" class="sub vrec">録音</button>
+        <button type="button" class="sub vplay">再生</button>
         <button type="button" class="sub vtest">テスト</button>
         <button type="button" class="sub vdel">削除</button>
       </div>

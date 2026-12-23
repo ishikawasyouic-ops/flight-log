@@ -88,6 +88,13 @@ function speak(text) {
   } catch {}
 }
 
+// 60秒は「マックス」、11秒は英語読みを避けて「じゅういちびょう」と読み上げる
+function spokenText(sec) {
+  if (sec === 60) return "マックス";
+  if (sec === 11) return "じゅういちびょう";
+  return String(sec);
+}
+
 function tick() {
   const ms = currentMs();
   $("display").textContent = fmt(ms / 1000);
@@ -95,7 +102,7 @@ function tick() {
   if (whole > lastSpoken) {
     lastSpoken = whole;
     const from = parseInt($("speakFrom").value, 10) || 0;
-    if (from > 0 && whole >= from && whole <= 99 && !voiceSession) speak(String(whole));
+    if (from > 0 && whole >= from && whole <= 60 && !voiceSession) speak(spokenText(whole));
   }
   rafId = requestAnimationFrame(tick);
 }
@@ -263,7 +270,68 @@ function loadVoice() {
 
 let voiceTpl = loadVoice();
 
-async function openMic() {
+// 録音した声を再生できるよう 16kHz/16bit に縮小して保存する
+const AUDIO_RATE = 16000;
+const AUDIO_KEY = "flightlog.voiceaudio.v1";
+let voiceAudio = loadVoiceAudio();
+
+function loadVoiceAudio() {
+  try {
+    const d = JSON.parse(localStorage.getItem(AUDIO_KEY) || "{}");
+    const ok = (a) => (a && typeof a.data === "string" && a.data.length < 400000 ? a.data : null);
+    return { start: ok(d.start), end: ok(d.end) };
+  } catch {
+    return { start: null, end: null };
+  }
+}
+
+function saveVoiceAudio() {
+  try {
+    localStorage.setItem(AUDIO_KEY, JSON.stringify({
+      start: voiceAudio.start && { data: voiceAudio.start },
+      end: voiceAudio.end && { data: voiceAudio.end },
+    }));
+  } catch {
+    voiceAudio = { start: null, end: null };
+  }
+}
+
+function encodePcm(samples, srcRate) {
+  const ratio = srcRate / AUDIO_RATE;
+  const n = Math.floor(samples.length / ratio);
+  const out = new Int16Array(n);
+  for (let i = 0; i < n; i++) {
+    const a = Math.floor(i * ratio);
+    const b = Math.max(a + 1, Math.floor((i + 1) * ratio));
+    let s = 0;
+    for (let j = a; j < b; j++) s += samples[j];
+    out[i] = Math.max(-1, Math.min(1, s / (b - a))) * 32767;
+  }
+  const bytes = new Uint8Array(out.buffer);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(bin);
+}
+
+function playPcm(data) {
+  try {
+    const bin = atob(data);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const pcm = new Int16Array(bytes.buffer, 0, Math.floor(bytes.length / 2));
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    const buf = audioCtx.createBuffer(1, pcm.length, AUDIO_RATE);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 32767;
+    const src = audioCtx.createBufferSource();
+    src.buffer = buf;
+    src.connect(audioCtx.destination);
+    src.start();
+  } catch {}
+}
+
+async function openMic(capture = false) {
   audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
   if (audioCtx.state === "suspended") audioCtx.resume();
   const stream = await navigator.mediaDevices.getUserMedia({
@@ -274,9 +342,25 @@ async function openMic() {
   analyser.smoothingTimeConstant = 0;
   const source = audioCtx.createMediaStreamSource(stream);
   source.connect(analyser);
+  const chunks = [];
+  let proc = null;
+  if (capture) {
+    proc = audioCtx.createScriptProcessor(4096, 1, 1);
+    proc.onaudioprocess = (e) => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+    source.connect(proc);
+    proc.connect(audioCtx.destination);
+  }
   return {
     tracker: Voice.createTracker(analyser, audioCtx.sampleRate),
+    sampleRate: audioCtx.sampleRate,
+    pcm() {
+      const out = new Float32Array(chunks.reduce((n, c) => n + c.length, 0));
+      let o = 0;
+      chunks.forEach((c) => { out.set(c, o); o += c.length; });
+      return out;
+    },
     close() {
+      if (proc) { proc.onaudioprocess = null; try { proc.disconnect(); } catch {} }
       try { source.disconnect(); } catch {}
       stream.getTracks().forEach((t) => t.stop());
     },
@@ -341,6 +425,7 @@ function renderVoiceRows() {
     row.querySelector(".vstatus").textContent = t ? `登録済み（${(t.length * Voice.FRAME_MS / 1000).toFixed(1)}秒）` : "未登録";
     row.querySelector(".vrec").disabled = false;
     row.querySelector(".vtest").disabled = !t;
+    row.querySelector(".vplay").disabled = !voiceAudio[row.dataset.kind];
     row.querySelector(".vdel").disabled = !t;
   });
 }
@@ -358,7 +443,7 @@ async function recordVoice(kind) {
   setVoiceBusy(true);
   let mic;
   try {
-    mic = await openMic();
+    mic = await openMic(true);
   } catch {
     msg.textContent = "マイクを使用できませんでした。ブラウザのマイク許可を確認してください。";
     setVoiceBusy(false);
@@ -372,13 +457,20 @@ async function recordVoice(kind) {
     await sleep(Voice.FRAME_MS);
   }
   mic.close();
-  const tpl = Voice.trim(frames);
-  if (!tpl) {
+  const res = Voice.trim(frames);
+  if (!res) {
     msg.textContent = "うまく録音できませんでした。静かな場所で、もう少し大きめの声で短く話してください。";
   } else {
-    voiceTpl[kind] = tpl;
+    voiceTpl[kind] = res.tpl;
     localStorage.setItem(VOICE_KEY, JSON.stringify(voiceTpl));
-    msg.textContent = "登録しました。「テスト」で反応を確認してください。";
+    // フレームの位置を録音全体に対する割合で音声サンプルに対応させる（前後0.1秒の余白つき）
+    const pcm = mic.pcm();
+    const margin = 0.1 * mic.sampleRate;
+    const from = Math.max(0, Math.floor((res.first / frames.length) * pcm.length - margin));
+    const to = Math.min(pcm.length, Math.ceil(((res.last + 1) / frames.length) * pcm.length + margin));
+    voiceAudio[kind] = encodePcm(pcm.subarray(from, to), mic.sampleRate);
+    saveVoiceAudio();
+    msg.textContent = "登録しました。「再生」で録音を聞き、「テスト」で反応を確認してください。";
   }
   setVoiceBusy(false);
 }
@@ -426,10 +518,13 @@ $("voiceForm").addEventListener("click", (e) => {
     return;
   }
   if (b.classList.contains("vrec")) recordVoice(kind);
+  else if (b.classList.contains("vplay")) playPcm(voiceAudio[kind]);
   else if (b.classList.contains("vtest")) testVoice(kind);
   else if (b.classList.contains("vdel") && confirm("登録した声を削除しますか？")) {
     voiceTpl[kind] = null;
+    voiceAudio[kind] = null;
     localStorage.setItem(VOICE_KEY, JSON.stringify(voiceTpl));
+    saveVoiceAudio();
     renderVoiceRows();
   }
 });
@@ -466,10 +561,10 @@ $("speakFrom").addEventListener("change", () => {
 });
 
 $("speakRate").value = localStorage.getItem("flightlog.speakRate") || "1.7";
+if (!$("speakRate").value) $("speakRate").value = "1.7";
 $("speakRate").addEventListener("change", () => {
   localStorage.setItem("flightlog.speakRate", $("speakRate").value);
 });
-$("testSpeak").addEventListener("click", () => speak("1 2 3"));
 
 $("listLimit").value = localStorage.getItem("flightlog.listLimit") || "30";
 $("listLimit").addEventListener("change", () => {

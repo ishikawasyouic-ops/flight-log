@@ -43,7 +43,7 @@ form.settings h2 { margin: 0 0 10px; font-size: 1rem; }
 .danger { color: #b33; width: 100%; }
 .voiceRow { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin-bottom: 12px; }
 .voiceRow .vstatus { flex: 1 1 50%; text-align: right; }
-.voiceRow button { flex: 1 1 28%; padding: 8px; }
+.voiceRow button { flex: 1 1 20%; padding: 8px; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 #seconds { font-size: 1.8rem; font-weight: 700; font-variant-numeric: tabular-nums; color: #1e66d0; }
 
